@@ -1,0 +1,494 @@
+import React, { useState, useRef, useMemo, useEffect } from 'react';
+import { Download, Maximize, Grid, Activity, Layers, Palette, Shuffle, TrendingUp, RotateCcw } from 'lucide-react';
+
+// --- Hilfskomponente: Numerisch editierbarer Wert ---
+const EditableValue = ({ value, onChange, min, max, unit }) => {
+  const [isEditing, setIsEditing] = useState(false);
+  const [tempValue, setTempValue] = useState(value);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (isEditing && inputRef.current) {
+      inputRef.current.focus();
+      inputRef.current.select();
+    }
+  }, [isEditing]);
+
+  useEffect(() => {
+    setTempValue(value); // Sync falls sich Value von außen ändert (z.B. Randomizer)
+  }, [value]);
+
+  const commit = () => {
+    let val = parseFloat(tempValue);
+    if (isNaN(val)) val = value;
+    // Clamp values
+    if (min !== undefined && val < min) val = min;
+    if (max !== undefined && val > max) val = max;
+
+    onChange(val);
+    setIsEditing(false);
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter') commit();
+    if (e.key === 'Escape') {
+      setTempValue(value);
+      setIsEditing(false);
+    }
+  };
+
+  if (isEditing) {
+    return (
+      <input
+        ref={inputRef}
+        type="number"
+        value={tempValue}
+        onChange={(e) => setTempValue(e.target.value)}
+        onBlur={commit}
+        onKeyDown={handleKeyDown}
+        className="w-10 h-4 text-[10px] bg-gray-700 text-white rounded px-1 border border-blue-500 outline-none text-right"
+      />
+    );
+  }
+
+  return (
+    <span
+      onClick={() => setIsEditing(true)}
+      className="text-[10px] text-gray-400 font-mono hover:text-blue-300 cursor-pointer transition-colors min-w-[30px] text-right"
+      title="Klicken zum Bearbeiten"
+    >
+      {Math.round(value * 100) / 100}{unit}
+    </span>
+  );
+};
+
+// --- Hilfskomponente: Slider (Horizontal Layout) ---
+const Slider = ({ label, value, onChange, min, max, step = 1, unit = "", highlight = false }) => (
+  <div className="flex items-center gap-2 mb-1 h-6">
+    <label
+      className={`text-[10px] font-medium w-24 shrink-0 truncate ${highlight ? 'text-blue-300' : 'text-gray-400'}`}
+      title={label}
+    >
+      {label}
+    </label>
+
+    <div className="flex-grow flex items-center relative">
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(parseFloat(e.target.value))}
+        className={`w-full h-1 rounded-lg appearance-none cursor-pointer focus:outline-none focus:ring-1 focus:ring-blue-500/50 ${highlight ? 'bg-blue-900 accent-blue-400' : 'bg-gray-700 accent-blue-500 hover:accent-blue-400'}`}
+      />
+    </div>
+
+    <div className="w-10 flex justify-end shrink-0">
+      <EditableValue value={value} onChange={onChange} min={min} max={max} unit={unit} />
+    </div>
+  </div>
+);
+
+// --- Hilfskomponente: Color Picker (Editierbar) ---
+const ColorPicker = ({ label, value, onChange }) => {
+  const [isEditing, setIsEditing] = useState(false);
+  const [tempValue, setTempValue] = useState(value);
+  const inputRef = useRef(null);
+
+  // Fokus setzen wenn Edit-Modus aktiv
+  useEffect(() => {
+    if (isEditing && inputRef.current) {
+      inputRef.current.focus();
+      inputRef.current.select();
+    }
+  }, [isEditing]);
+
+  // Sync mit externen Änderungen
+  useEffect(() => {
+    setTempValue(value);
+  }, [value]);
+
+  const commit = () => {
+    // Einfache Validierung: Muss Hex-Format entsprechen
+    let val = tempValue.trim();
+
+    // Falls Nutzer '#' vergessen hat
+    if (/^[0-9A-Fa-f]{6}$/.test(val)) {
+      val = '#' + val;
+    }
+
+    if (/^#[0-9A-Fa-f]{6}$/.test(val)) {
+      onChange(val);
+    } else {
+      setTempValue(value); // Zurücksetzen bei ungültiger Eingabe
+    }
+    setIsEditing(false);
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter') commit();
+    if (e.key === 'Escape') {
+      setTempValue(value);
+      setIsEditing(false);
+    }
+  };
+
+  return (
+    <div className="flex items-center justify-between py-0.5 h-6">
+      <label className="text-[10px] font-medium text-gray-400 w-24 shrink-0 truncate">{label}</label>
+      <div className="flex items-center gap-2 flex-grow justify-end">
+        {isEditing ? (
+          <input
+            ref={inputRef}
+            type="text"
+            value={tempValue}
+            onChange={(e) => setTempValue(e.target.value)}
+            onBlur={commit}
+            onKeyDown={handleKeyDown}
+            className="w-14 h-4 text-[10px] bg-gray-700 text-white rounded px-1 border border-blue-500 outline-none font-mono uppercase"
+          />
+        ) : (
+          <span
+            className="text-[10px] font-mono text-gray-500 uppercase cursor-pointer hover:text-white transition-colors"
+            onClick={() => setIsEditing(true)}
+            title="Klicken zum Bearbeiten"
+          >
+            {value}
+          </span>
+        )}
+        <input
+          type="color"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-8 h-4 rounded cursor-pointer bg-transparent border-0 p-0"
+        />
+      </div>
+    </div>
+  );
+};
+
+export default function App() {
+  // --- State: Form (UI-State) ---
+  const [size, setSize] = useState(60);
+  const [thickness, setThickness] = useState(15);
+
+  // --- State: Farben ---
+  const [bgColor, setBgColor] = useState('#040066');
+  const [bgColor2, setBgColor2] = useState('#040066');
+  const [useBgGradient, setUseBgGradient] = useState(false);
+  const [fillColor, setFillColor] = useState('#ffffff');
+
+  // --- State: Rapport (UI-State) ---
+  const [scale, setScale] = useState(0.8);
+  const [gapX, setGapX] = useState(20);
+  const [gapY, setGapY] = useState(20);
+  const [rotation, setRotation] = useState(0);
+
+  // --- State: Rhythmus, Wellen & Verläufe (UI-State) ---
+  const [rowOffset, setRowOffset] = useState(0);
+  const [waveAmp, setWaveAmp] = useState(0);
+  const [waveFreq, setWaveFreq] = useState(0.5);
+  const [gradScaleY, setGradScaleY] = useState(0);
+  const [gradRotateY, setGradRotateY] = useState(0);
+
+  // Container Referenz
+  const containerRef = useRef(null);
+  const [dimensions, setDimensions] = useState({ width: 1200, height: 800 });
+
+  // --- Render-Config (für SVG-Berechnung, leicht verzögert) ---
+  const [renderConfig, setRenderConfig] = useState({
+    size: 60,
+    thickness: 15,
+    scale: 0.8,
+    gapX: 20,
+    gapY: 20,
+    rotation: 0,
+    rowOffset: 0,
+    waveAmp: 0,
+    waveFreq: 0.5,
+    gradScaleY: 0,
+    gradRotateY: 0,
+    dimensions: { width: 1200, height: 800 },
+    fillColor: '#ffffff',
+  });
+
+  // Resize Observer
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const updateSize = () => {
+      setDimensions({
+        width: containerRef.current.offsetWidth,
+        height: containerRef.current.offsetHeight
+      });
+    };
+    updateSize();
+    window.addEventListener('resize', updateSize);
+    return () => window.removeEventListener('resize', updateSize);
+  }, []);
+
+  // UI-State -> Render-Config über requestAnimationFrame synchronisieren
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => {
+      setRenderConfig({
+        size,
+        thickness,
+        scale,
+        gapX,
+        gapY,
+        rotation,
+        rowOffset,
+        waveAmp,
+        waveFreq,
+        gradScaleY,
+        gradRotateY,
+        dimensions,
+        fillColor,
+      });
+    });
+
+    return () => window.cancelAnimationFrame(id);
+  }, [
+    size,
+    thickness,
+    scale,
+    gapX,
+    gapY,
+    rotation,
+    rowOffset,
+    waveAmp,
+    waveFreq,
+    gradScaleY,
+    gradRotateY,
+    dimensions,
+    fillColor
+  ]);
+
+  // --- Reset Funktion ---
+  const reset = () => {
+    setSize(60);
+    setThickness(15);
+    setBgColor('#040066');
+    setBgColor2('#040066');
+    setUseBgGradient(false);
+    setFillColor('#ffffff');
+    setScale(0.8);
+    setGapX(20);
+    setGapY(20);
+    setRotation(0);
+    setRowOffset(0);
+    setWaveAmp(0);
+    setWaveFreq(0.5);
+    setGradScaleY(0);
+    setGradRotateY(0);
+  };
+
+  // --- Randomizer ---
+  const randomize = () => {
+    const r = (min, max) => Math.random() * (max - min) + min;
+    const rColor = () => '#' + Math.floor(Math.random() * 16777215).toString(16).padStart(6, '0');
+
+    setSize(r(20, 100));
+    setThickness(r(5, 40));
+    setScale(r(0.3, 1.2));
+    setGapX(r(-10, 80));
+    setGapY(r(-10, 80));
+    setRotation(Math.random() > 0.7 ? r(0, 90) : 0);
+    setRowOffset(Math.random() > 0.5 ? r(-50, 50) : 0);
+    setWaveAmp(Math.random() > 0.7 ? r(0, 50) : 0);
+    setWaveFreq(r(0.1, 0.8));
+    setGradScaleY(Math.random() > 0.6 ? r(-1, 1) : 0);
+    setGradRotateY(Math.random() > 0.8 ? r(0, 180) : 0);
+    const bg = rColor();
+    setBgColor(bg);
+    setBgColor2(rColor());
+    setUseBgGradient(Math.random() > 0.5);
+    setFillColor(rColor());
+  };
+
+  // --- Logik: Einzelelement Pfad ---
+  const plusPath = useMemo(() => {
+    const s = renderConfig.size / 2;
+    const t = renderConfig.thickness / 2;
+    const d1 = `M ${-t} ${-s} h ${renderConfig.thickness} v ${renderConfig.size} h -${renderConfig.thickness} Z`;
+    const d2 = `M ${-s} ${-t} h ${renderConfig.size} v ${renderConfig.thickness} h -${renderConfig.size} Z`;
+    return `${d1} ${d2}`;
+  }, [renderConfig.size, renderConfig.thickness]);
+
+  // --- Logik: Raster Generierung ---
+  const gridItems = useMemo(() => {
+    const {
+      size,
+      scale,
+      gapX,
+      gapY,
+      rotation,
+      rowOffset,
+      waveAmp,
+      waveFreq,
+      gradScaleY,
+      gradRotateY,
+      dimensions,
+      fillColor
+    } = renderConfig;
+
+    const items = [];
+
+    const elementSize = size * scale;
+    const stepX = elementSize + gapX;
+    const stepY = elementSize + gapY;
+
+    if (stepX < 5 || stepY < 5) return [];
+
+    const extraMargin = Math.ceil(Math.abs(waveAmp) / (stepY || 1)) + 2;
+    const cols = Math.ceil(dimensions.width / stepX) + 2;
+    const rows = Math.ceil(dimensions.height / stepY) + (extraMargin * 2);
+
+    const totalItems = cols * rows;
+    const MAX_ITEMS = 1500;
+    const effectiveRows = totalItems > MAX_ITEMS ? Math.floor(MAX_ITEMS / cols) : rows;
+
+    const startX = -stepX;
+    const startY = -stepY * extraMargin;
+
+    for (let r = 0; r < effectiveRows; r++) {
+      const progressY = r / effectiveRows;
+
+      let currentScale = scale * (1 + (progressY - 0.5) * gradScaleY * 2);
+      if (currentScale < 0.1) currentScale = 0.1;
+
+      let currentRotation = rotation + (progressY * gradRotateY);
+
+      for (let c = 0; c < cols; c++) {
+        let x = startX + (c * stepX);
+        let y = startY + (r * stepY);
+
+        if (r % 2 === 1) x += rowOffset;
+
+        const waveY = Math.sin(c * waveFreq) * waveAmp;
+        y += waveY;
+
+        items.push(
+          <use
+            key={`${r}-${c}`}
+            href="#plus-shape"
+            transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)}) rotate(${currentRotation.toFixed(1)}) scale(${currentScale.toFixed(2)})`}
+            fill={fillColor}
+          />
+        );
+      }
+    }
+    return items;
+  }, [renderConfig]);
+
+  // --- Export Funktion ---
+  const handleExport = () => {
+    const svgEl = document.getElementById('main-canvas');
+    if (!svgEl) return;
+    const svgData = new XMLSerializer().serializeToString(svgEl);
+    const timestamp = new Date().toISOString().slice(0, 10);
+    const filename = `Pattern_S${size}_${timestamp}.svg`;
+    const blob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  // --- Slider Gruppe (Kompakt) ---
+  const SliderGroup = ({ title, icon: Icon, children }) => (
+    <div className="mb-3 border-b border-gray-800 pb-2 last:border-0">
+      <h3 className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-2 flex items-center gap-2">
+        {Icon && <Icon size={12} className="text-blue-500" />}
+        {title}
+      </h3>
+      <div className="pl-1">
+        {children}
+      </div>
+    </div>
+  );
+
+  const mainStyle = {
+    background: useBgGradient
+      ? `linear-gradient(to bottom, ${bgColor}, ${bgColor2})`
+      : bgColor
+  };
+
+  return (
+    <div className="flex h-screen w-full bg-gray-950 text-white overflow-hidden font-sans selection:bg-blue-500/30">
+
+      {/* --- LINKS: Konfiguration (Fix 400px) --- */}
+      <aside className="w-[400px] flex-shrink-0 h-full overflow-y-auto border-r border-gray-800 bg-gray-900 flex flex-col shadow-2xl z-20 scrollbar-thin scrollbar-thumb-gray-700 scrollbar-track-transparent">
+
+        <div className="p-4 pb-2 flex justify-between items-start border-b border-gray-800/50">
+          <div>
+            <h1 className="text-lg font-bold text-white mb-0">Pattern Lab</h1>
+            <p className="text-[10px] text-gray-500">Generatives Design Tool</p>
+          </div>
+          <div className="flex gap-2">
+            <button
+              onClick={reset}
+              className="p-1.5 bg-gray-700 hover:bg-gray-600 text-white rounded-md transition-colors shadow-lg active:scale-95 flex items-center gap-1 text-xs font-medium"
+              title="Alles zurücksetzen"
+            >
+              <RotateCcw size={14} />
+            </button>
+            <button
+              onClick={randomize}
+              className="p-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-md transition-colors shadow-lg active:scale-95 flex items-center gap-1 text-xs font-medium"
+              title="Zufälliges Muster generieren"
+            >
+              <Shuffle size={14} />
+              Random
+            </button>
+          </div>
+        </div>
+
+        {/* Einzel-Element Vorschau - Kleiner */}
+        <div className="px-4 py-3 bg-gray-900/50">
+          <div className="text-[10px] font-bold text-gray-500 uppercase mb-1 flex items-center gap-2">
+            <Maximize size={12} className="text-blue-500" />
+            Vorschau
+          </div>
+          <div
+            className="h-20 w-full rounded border border-gray-700 flex items-center justify-center relative overflow-hidden transition-all duration-300"
+            style={mainStyle}
+          >
+            <svg width="60" height="60" viewBox="-100 -100 200 200" className="drop-shadow-lg">
+              <path d={plusPath} fill={fillColor} />
+            </svg>
+          </div>
+        </div>
+
+        <div className="flex-grow px-4 py-2">
+          <SliderGroup title="Farben & Hintergrund" icon={Palette}>
+            <ColorPicker label="Start-Farbe" value={bgColor} onChange={setBgColor} />
+
+            {useBgGradient && (
+              <ColorPicker label="End-Farbe" value={bgColor2} onChange={setBgColor2} />
+            )}
+
+            <div className="flex items-center gap-2 mt-1 mb-1 h-6">
+              <label className="text-[10px] text-gray-400 w-24 shrink-0">Verlauf</label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="gradCheck"
+                  checked={useBgGradient}
+                  onChange={(e) => setUseBgGradient(e.target.checked)}
+                  className="accent-blue-500 h-3 w-3"
+                />
+                <label htmlFor="gradCheck" className="text-[10px] text-gray-500 cursor-pointer select-none">Aktivieren</label>
+              </div>
+            </div>
+
+            <div className="h-px bg-gray-800 my-1"></div>
+            <ColorPicker label="Form Farbe" value={fillColor} onChange={setFillColor} />
+          </SliderGroup>
+
+          <SliderGroup title="Form Parameter" icon={Layers}>
+            <Slider label="Größe" value={size} onChange={setSize} min={10} max={200} />
+            <Slider label="Dicke" value={thickness} onChange={setThickness} min={1} max={50} /
